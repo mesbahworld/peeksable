@@ -70,6 +70,8 @@ install(FILES data/io.github.mesbahworld.peeksable.desktop
 install(FILES data/io.github.mesbahworld.peeksable.svg data/io.github.mesbahworld.peeksable-symbolic.svg
     DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 
+install(FILES LICENSE.md DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/peeksable)
+
 include(CTest)
 if(BUILD_TESTING)
     add_subdirectory(tests)
@@ -79,11 +81,12 @@ endif()
 set(CPACK_PACKAGE_NAME peeksable)
 set(CPACK_PACKAGE_VENDOR "Peeksable")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Floating live previews of running windows for KDE Plasma")
+set(CPACK_RPM_PACKAGE_LICENSE "PolyForm-Noncommercial-1.0.0")
 set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
 set(CPACK_RPM_PACKAGE_RELEASE_DIST ON)
 set(CPACK_RPM_PACKAGE_REQUIRES "layer-shell-qt, kpipewire, plasma-workspace, kf6-kirigami, kf6-qqc2-desktop-style")
 set(CPACK_STRIP_FILES ON)
 set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
-    /usr/share/applications /usr/share/icons /usr/share/icons/hicolor
+    /usr/share/applications /usr/share/licenses /usr/share/icons /usr/share/icons/hicolor
     /usr/share/icons/hicolor/scalable /usr/share/icons/hicolor/scalable/apps)
 include(CPack)

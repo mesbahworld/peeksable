@@ -8,7 +8,8 @@ Peeksable shows small live previews of running windows that stay on top of every
 fullscreen applications**. Watch what a browser, a test run or a build is doing while you keep
 working in another window.
 
-- **Live:** the preview follows the window in real time, even when that window is covered or minimized.
+- **Live:** the preview follows the window in real time, even when that window is covered or minimized
+  (a minimized X11 application is [an exception](#limits)).
 - **Always visible:** previews stay above focused fullscreen windows.
 - **Out of the way:** using a preview never takes the keyboard focus, and never resizes or touches the
   original window.
@@ -103,6 +104,8 @@ only by you.
 
 ## Limits
 
+- The preview of an X11 application, such as VLC, stands still while that application is minimized. It
+  continues when the window is restored. Covered windows, and Wayland applications, are always live.
 - Previews are pictures: they do not pass clicks or keys to the application.
 - After a restart, a preview is matched by application and window title. If an application has several
   windows with similar titles, it may pick the wrong one; choose the right one from the list.
@@ -128,3 +131,15 @@ cmake -B build-native && cmake --build build-native && ctest --test-dir build-na
 
 The end-to-end tests run in headless KWin sessions of their own and do not touch your desktop. They
 need `python3-pyside6`, `python3-dbus` and `python3-gobject`.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. For a larger change, please open an issue first. Run
+the unit tests and the end-to-end tests before you send a pull request. By sending one, you agree that
+your contribution is published under the license below.
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md). In short: you may read, use, change, fork and share Peeksable
+for free, for any noncommercial purpose. You may not sell it, or use it commercially. The license
+itself is what counts, not this summary.

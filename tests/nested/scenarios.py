@@ -565,6 +565,13 @@ def x11():
     rect, _, _ = begin(platform="xcb")
     screenshot("x11")
     check("an X11 application can be previewed too", rect and shows_source(rect) and is_live(rect), rect)
+    # Known limit, see the README. If this fails because the preview is live, the limit is gone.
+    kwin_script('for (const w of workspace.windowList()) if (w.caption.includes("peek source")) w.minimized = true;')
+    time.sleep(0.7)
+    check("it stands still while minimized", shows_source(rect) and not is_live(rect))
+    kwin_script('for (const w of workspace.windowList()) if (w.caption.includes("peek source")) w.minimized = false;')
+    time.sleep(0.7)
+    check("and continues when restored", is_live(rect))
 
 
 try:

@@ -41,7 +41,8 @@ visible, and `control` that a keep-above window does not.
 
 Capture goes through PipeWire as DMA-BUF: KWin renders the window into a GPU buffer and Peeksable
 draws that buffer, scaled. A frame is produced only when the window changes. KWin also keeps a streamed
-window rendering while it is covered or minimized, which is what makes the previews useful.
+window rendering while it is covered or minimized, which is what makes the previews useful. The exception
+is a minimized X11 application: see [X11](#x11).
 
 C++ with Qt Quick was chosen over Python with the same QML modules because of permissions. Where KWin
 checks which executable asks for window streams, allowing a Python program means allowing
@@ -131,7 +132,9 @@ through KDE's own QML modules, which are updated together with Plasma.
 
 An X11 session is not supported. Both the overlay layer and the window streams are Wayland protocols
 of KWin, so X11 would need a second implementation of the display and capture parts. X11 *applications*
-in a Wayland session work: KWin treats them like any other window (tested by the `x11` scenario).
+in a Wayland session work: KWin treats them like any other window (tested by the `x11` scenario). The one
+difference: while an X11 application is minimized it produces no new pictures, so its preview stands
+still until the window is restored.
 
 ## Measurements
 
