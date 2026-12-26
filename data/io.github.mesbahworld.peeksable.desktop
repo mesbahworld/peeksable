@@ -1,0 +1,23 @@
+[Desktop Entry]
+Type=Application
+Name=Peeksable
+GenericName=Floating Window Previews
+Comment=Watch running windows in small floating previews
+Exec=peeksable
+Icon=io.github.mesbahworld.peeksable
+Categories=Qt;KDE;Utility;
+Keywords=preview;picture-in-picture;pip;overlay;thumbnail;monitor;
+StartupNotify=true
+SingleMainWindow=true
+Actions=toggle;quit;
+X-KDE-Wayland-Interfaces=org_kde_plasma_window_management,zkde_screencast_unstable_v1
+
+[Desktop Action toggle]
+Name=Show or Hide Previews
+Icon=view-preview
+Exec=peeksable --toggle
+
+[Desktop Action quit]
+Name=Quit
+Icon=application-exit
+Exec=peeksable --quit

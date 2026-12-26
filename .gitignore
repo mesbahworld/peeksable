@@ -1,0 +1,38 @@
+# Prompts and working notes (kept local)
+/prompt/
+
+# Build output
+/build*/
+/dist/
+CMakeUserPresets.json
+compile_commands.json
+.cache/
+*.o
+*.so
+
+# Test output
+/tests/nested/out/
+__pycache__/
+*.pyc
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+*~
+.directory
+.DS_Store
+
+# Logs and temporary files
+*.log
+*.tmp
+core.*
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+.claude/settings.local.json

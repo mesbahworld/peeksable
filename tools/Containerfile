@@ -1,0 +1,9 @@
+# Build environment for machines without the development packages.
+# The Fedora release has to match the host, because the binary uses the host's Qt.
+ARG FEDORA=45
+FROM registry.fedoraproject.org/fedora:${FEDORA}
+RUN dnf -y install --setopt=install_weak_deps=False \
+        gcc-c++ cmake ninja-build desktop-file-utils \
+        qt6-qtbase-devel qt6-qtdeclarative-devel \
+        wayland-devel wayland-protocols-devel plasma-wayland-protocols-devel \
+    && dnf clean all
