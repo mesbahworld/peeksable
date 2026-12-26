@@ -5,17 +5,29 @@ import Peeksable
 Item {
     id: root
 
-    function choose() {
-        picker.active = true;
-        picker.item.show();
-        picker.item.raise();
-        picker.item.requestActivate();
+    property bool startInBackground: false
+
+    function openWindow() {
+        mainWindow.active = true;
+        const window = mainWindow.item;
+        window.show();
+        window.raise();
+        window.requestActivate();
+        bringForward.restart();
+    }
+
+    function organize(layout) {
+        Previews.hidden = false;
+        for (const screen of Qt.application.screens) {
+            const geometry = Qt.rect(screen.virtualX, screen.virtualY, screen.width, screen.height);
+            Previews.arrange(layout, screen.name, Desktop.freeArea(screen.name, geometry));
+        }
     }
 
     Component.onCompleted: {
         Previews.windows = windowList;
-        if (Previews.count === 0) {
-            choose();
+        if (!startInBackground) {
+            openWindow();
         }
     }
 
@@ -30,22 +42,71 @@ Item {
 
     Connections {
         target: Remote
-        function onChooseRequested() { root.choose(); }
+        function onOpenRequested() { root.openWindow(); }
         function onToggleRequested() { Previews.hidden = !Previews.hidden; }
+        function onOrganizeRequested(layout) { root.organize(layout); }
     }
 
     Instantiator {
+        id: previews
         model: Previews
-        delegate: Preview {}
+        delegate: Preview {
+            onPlaced: restack.restart()
+        }
+        onObjectAdded: restack.restart()
     }
 
-    // Created on demand, and destroyed when closed, to keep the idle footprint small.
+    Connections {
+        target: Previews
+        function onRowsMoved() { restack.restart(); }
+    }
+
+    // KWin puts a surface in front whenever it appears, so the order is applied after every change.
+    Timer {
+        id: restack
+        interval: 120
+        onTriggered: {
+            const rects = [];
+            for (let i = previews.count - 1; i >= 0; --i) {
+                const preview = previews.objectAt(i);
+                if (preview?.visible) {
+                    rects.push(preview.surfaceRect());
+                }
+            }
+            if (rects.length > 1) {
+                Desktop.raise(rects);
+            }
+        }
+    }
+
+    // Loaded by name and only when needed: its controls are not even read from disk before that.
     Loader {
-        id: picker
+        id: mainWindow
         active: false
-        sourceComponent: Picker {
-            windows: windowList
-            onClosing: Qt.callLater(() => picker.active = false)
+        source: "MainWindow.qml"
+    }
+
+    Connections {
+        target: mainWindow.item
+        function onClosing() { Qt.callLater(() => mainWindow.active = false); }
+        function onOrganizeRequested(layout) { root.organize(layout); }
+    }
+
+    Binding {
+        target: mainWindow.item
+        property: "windows"
+        value: windowList
+    }
+
+    // KWin may refuse to activate a window that is already open behind others. Opening it anew always works.
+    Timer {
+        id: bringForward
+        interval: 250
+        onTriggered: {
+            if (mainWindow.item && !mainWindow.item.active) {
+                mainWindow.item.hide();
+                mainWindow.item.show();
+            }
         }
     }
 }

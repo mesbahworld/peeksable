@@ -10,7 +10,7 @@ working in another window.
 - **Always visible:** previews stay above focused fullscreen windows.
 - **Out of the way:** using a preview never takes the keyboard focus, and never resizes or touches the
   original window.
-- **Several at once:** each preview can be moved, resized and minimized on its own.
+- **Several at once:** move, resize and minimize each one, or arrange them all with one click.
 - **Remembers:** previews return in the same place, with the same applications, after a restart.
 - **Light:** no video encoding and no copying through the CPU. Hidden previews use no CPU at all.
 
@@ -20,56 +20,84 @@ KDE Plasma 6 on Wayland. Developed and tested on Fedora 45 with Plasma 6.8. X11 
 previewed as well, but an X11 session is not supported: see
 [the architecture notes](docs/ARCHITECTURE.md#x11).
 
+At run time it uses the QML modules of `layer-shell-qt`, `kpipewire`, `plasma-workspace`, `kf6-kirigami`
+and `kf6-qqc2-desktop-style`. All of them are part of a standard Plasma desktop.
+
 ## Install
 
-With the development packages (needs root once):
-
 ```sh
-sudo dnf install gcc-c++ cmake qt6-qtbase-devel qt6-qtdeclarative-devel wayland-devel wayland-protocols-devel
-cmake -B build && cmake --build build
+git clone https://github.com/mesbahworld/peeksable.git
+cd peeksable
+./install.sh
 ```
 
-Or, without installing anything on the system, in a Podman container:
+This builds Peeksable, installs it for your user under `~/.local`, and starts it. It needs no root. If the
+development packages are missing, it builds in a [Podman](https://podman.io) container, which downloads
+about 1 GB the first time. Run it again to update, or remove Peeksable with `./install.sh --uninstall`.
+
+**As a package**, for all users of the computer:
 
 ```sh
-tools/build-in-container.sh
+tools/build-rpm.sh
+sudo dnf install ./dist/peeksable-*.rpm
 ```
 
-Then install it for your user, under `~/.local`:
-
-```sh
-tools/install-user.sh
-```
-
-At run time Peeksable uses the QML modules of `layer-shell-qt`, `kpipewire`, `plasma-workspace` and
-`kf6-kirigami`. All of them are part of a standard Plasma desktop.
+The package fits only the Fedora release it was built on. Use one way or the other, not both.
 
 ## Use
 
-Start **Peeksable** from the application menu, or run `peeksable`. The first start opens the list of
-windows: click one to add its preview, and click it again to remove it.
+Start **Peeksable** from the application menu. In its window, click an open window to add a preview of it.
+
+### Previews
 
 | To | Do this |
 | --- | --- |
 | Move a preview | Drag it anywhere |
-| Resize it | Drag its bottom right corner; it keeps the shape of the window |
-| Minimize it to an icon | Point at it and click the arrow; click the icon to restore it |
-| Remove it | Point at it and click the cross |
-| Hide or show all previews | Click the tray icon, or run `peeksable --toggle` |
-| Choose windows | Tray menu → *Choose Windows…*, or run `peeksable` again |
-| Quit | Tray menu → *Quit*, or run `peeksable --quit` |
+| Resize it | Drag one of its bottom corners; it keeps the shape of the window |
+| Minimize it to an icon | Point at it and click the arrow |
+| **Restore it** | **Click the icon**; the preview returns to where it was |
+| Move the icon | Drag it; it keeps its own place |
+| Remove a preview | Point at it and click the cross |
 
-**Keyboard shortcut:** in System Settings → Keyboard → Shortcuts, add the application *Peeksable* and
-assign a key to *Show or Hide Previews*.
+### All previews at once
 
-**Start with the desktop:** add *Peeksable* in System Settings → Autostart.
+| To | Do this |
+| --- | --- |
+| Hide or show them | Press <kbd>Meta</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>, or middle-click the tray icon |
+| Minimize or restore them | *Minimize All* and *Restore All*, in the window or the tray menu |
+| Arrange them | *Organize*, in the window or the tray menu: along an edge, in a grid, or in a stack |
+| Choose which one is in front | Drag the handles in the window's list; the first one is in front |
+
+*Organize* arranges previews and minimized icons separately, on the screen they are on.
+
+### Window, tray and quitting
+
+Closing the window keeps the previews. **Click the tray icon** to open the window again. To end Peeksable,
+use *Quit* in the window or the tray menu.
+
+### Settings
+
+The *Settings* tab has the opacity and glow of minimized icons, *Start at login*, and the keyboard
+shortcut. If another application already uses Meta+Shift+P, Peeksable takes Meta+Ctrl+P or Meta+Shift+V;
+the tab shows the one in use.
+
+### Commands
+
+| Command | Result |
+| --- | --- |
+| `peeksable` | Opens the window |
+| `peeksable --background` | Starts with only the previews and the tray icon |
+| `peeksable --toggle` | Hides or shows the previews |
+| `peeksable --organize right` | Arranges them: `left`, `right`, `top`, `bottom`, `grid` or `stack` |
+| `peeksable --quit` | Quits |
+
+### When a window closes
 
 When a previewed window closes, its preview disappears and waits. The next window the same application
-opens takes its place, so a browser that is restarted for every test run stays in view. The list of
-windows shows waiting previews at the bottom, where they can be removed.
+opens takes its place, so a browser that is restarted for every test run stays in view.
 
-Settings are stored in `~/.config/peeksable/previews.json`. The file contains window titles and is
-readable only by you.
+Everything is stored in `~/.config/peeksable`. The list of previews contains window titles and is readable
+only by you.
 
 ## Limits
 
@@ -83,10 +111,18 @@ readable only by you.
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how it works and why it is built this way.
 
 ```sh
-ctest --test-dir build        # unit tests
-tests/nested/run.sh           # end-to-end tests, about 20 seconds
+tools/build-in-container.sh   # build and unit tests, without installing development packages
+tests/nested/run.sh           # end-to-end tests, about 30 seconds
 tests/nested/measure.sh 1     # CPU and memory use with one preview
 ```
 
+To build directly on Fedora:
+
+```sh
+sudo dnf install gcc-c++ cmake qt6-qtbase-devel qt6-qtdeclarative-devel kf6-kglobalaccel-devel \
+    wayland-devel wayland-protocols-devel
+cmake -B build-native && cmake --build build-native && ctest --test-dir build-native
+```
+
 The end-to-end tests run in headless KWin sessions of their own and do not touch your desktop. They
-need `python3-pyside6` and `python3-dbus`.
+need `python3-pyside6`, `python3-dbus` and `python3-gobject`.

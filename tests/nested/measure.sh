@@ -7,8 +7,8 @@ if [ -z "${MEASURE_INSIDE:-}" ]; then
     out=$here/out/measure-$count; rm -rf "$out"; mkdir -p "$out/config/peeksable" "$out/data" "$out/cache"
     env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_ACTIVATION_TOKEN MEASURE_INSIDE=1 OUT="$out" COUNT="$count" BUILD="$build" \
         XDG_CONFIG_HOME="$out/config" XDG_DATA_HOME="$out/data" XDG_CACHE_HOME="$out/cache" PYTHONDONTWRITEBYTECODE=1 \
-        KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 timeout 50 dbus-run-session -- kwin_wayland --virtual --width 1920 --height 1080 \
-        --no-lockscreen --no-global-shortcuts --socket "peeksable-measure-$count-$$" --exit-with-session "$0" > "$out/kwin.log" 2>&1
+        KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 timeout 50 dbus-run-session --config-file="$here/dbus.conf" -- kwin_wayland --virtual --width 1920 --height 1080 \
+        --no-lockscreen --socket "peeksable-measure-$count-$$" --exit-with-session "$0" > "$out/kwin.log" 2>&1
     cat "$out/result.txt"; exit
 fi
 export QT_QPA_PLATFORM=wayland QT_FORCE_STDERR_LOGGING=1
@@ -20,7 +20,7 @@ for i in $(seq "$COUNT"); do
     previews+="${previews:+,}{\"id\":\"$i\",\"appId\":\"peeksable-test-$i-source\",\"title\":\"peek source\",\"screen\":\"Virtual-0\",\"x\":$((i * 500 - 480)),\"y\":20,\"width\":480,\"height\":331}"
 done
 echo "{\"version\":1,\"hidden\":false,\"previews\":[$previews]}" > "$XDG_CONFIG_HOME/peeksable/previews.json"
-"$BUILD/peeksable" > "$OUT/peeksable.log" 2>&1 & app=$!
+"$BUILD/peeksable" --background > "$OUT/peeksable.log" 2>&1 & app=$!
 ticks() { awk '{print $14 + $15}' "/proc/$1/stat"; }
 sample() { # label
     local kwin before after kbefore kafter

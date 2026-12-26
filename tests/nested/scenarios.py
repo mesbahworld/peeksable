@@ -9,7 +9,11 @@ import traceback
 from pathlib import Path
 
 import dbus
-from PySide6.QtGui import QImage
+import gi
+from PySide6.QtGui import QColor, QImage
+
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi, GLib  # noqa: E402
 
 HERE = Path(__file__).parent
 OUT = Path(os.environ["OUT"])
@@ -30,8 +34,8 @@ def start(log, *command):
     return process
 
 
-def source(title="peek source", platform="wayland"):
-    return start("source", "env", f"QT_QPA_PLATFORM={platform}", "python3", HERE / "fixture.py", "source", title)
+def source(title="peek source", colour="#00ff00", platform="wayland"):
+    return start("source", "env", f"QT_QPA_PLATFORM={platform}", "python3", HERE / "fixture.py", "source", title, colour)
 
 
 def fullscreen():
@@ -39,7 +43,7 @@ def fullscreen():
 
 
 def pointer(*commands):
-    return subprocess.run(["fakepointer", *map(str, commands)], env=ENV, check=True)
+    return subprocess.run(["fakeinput", *map(str, commands)], env=ENV, check=True)
 
 
 def screenshot(name=None):
@@ -111,15 +115,79 @@ def saved():
     return json.loads(CONFIG.read_text())
 
 
-def configure(x=100, y=100, width=480, height=320, screen="Virtual-0", **extra):
+def configure(*previews):
+    """Saved state with one preview for each given set of changes to the defaults."""
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    preview = {"id": "one", "appId": "peeksable-test-source", "appName": "Source", "title": "peek source",
-               "screen": screen, "x": x, "y": y, "width": width, "height": height, "minimized": False}
-    CONFIG.write_text(json.dumps({"version": 1, "hidden": False, "previews": [preview | extra]}))
+    default = {"id": "one", "appId": "peeksable-test-source", "appName": "Source", "title": "peek source",
+               "screen": "Virtual-0", "x": 100, "y": 100, "width": 480, "height": 320, "minimized": False}
+    CONFIG.write_text(json.dumps({"version": 1, "hidden": False, "previews": [default | changes for changes in previews]}))
 
 
-def peeksable():
-    return start("peeksable", "peeksable")
+def peeksable(*options):
+    return start("peeksable", "peeksable", *(options or ["--background"]))
+
+
+def widget(name, role=None, timeout=5.0):
+    """Finds a visible control of the main window by its accessible name."""
+    def search(node):
+        for i in range(node.get_child_count()):
+            child = node.get_child_at_index(i)
+            if not child:
+                continue
+            if child.get_name() == name and (not role or child.get_role_name() == role) \
+                    and child.get_state_set().contains(Atspi.StateType.SHOWING):
+                return child
+            if found := search(child):
+                return found
+        return None
+
+    def find():
+        try:
+            return search(Atspi.get_desktop(0))
+        except GLib.Error:  # it changed while being read
+            return None
+    found = wait_for(find, timeout)
+    if not found and timeout > 1:
+        raise RuntimeError(f"no control called {name!r}")
+    return found
+
+
+def client_area(caption="Previews"):
+    """Position and size of a window without its frame."""
+    tag = f"T{time.monotonic_ns()}"
+    kwin_script(f'''for (const w of workspace.windowList()) if (w.caption.startsWith("{caption}")) {{
+        const g = w.clientGeometry; console.warn("{tag}", g.x, g.y, g.width, g.height, "end"); }}''')
+    line = wait_for(lambda: next((line for line in (OUT / "kwin.log").read_text().splitlines() if tag in line), None))
+    return [round(float(number)) for number in line.split(tag)[1].split()[:4]]
+
+
+def center(control):
+    x, y, _, _ = client_area()
+    extents = control.get_extents(Atspi.CoordType.WINDOW)
+    return x + extents.x + extents.width // 2, y + extents.y + extents.height // 2
+
+
+def press(name, role=None):
+    """Clicks a control of the main window with the mouse."""
+    for _ in range(5):
+        try:
+            place = center(widget(name, role))
+        except GLib.Error:  # replaced since it was found
+            time.sleep(0.2)
+            continue
+        pointer("to", *place, "wait", 80, "down", "wait", 30, "up", "wait", 80)
+        return
+    raise RuntimeError(f"cannot press {name!r}")
+
+
+def main_window():
+    """Whether the main window is open, and whether it is the active one."""
+    tag = f"T{time.monotonic_ns()}"
+    kwin_script(f'''const w = workspace.windowList().filter(w => w.caption.startsWith("Previews"));
+        console.warn("{tag}", w.length, w.length > 0 && w[0].active, "end");''')
+    line = wait_for(lambda: next((line for line in (OUT / "kwin.log").read_text().splitlines() if tag in line), None))
+    count, active = line.split(tag)[1].split()[:2]
+    return int(count), active == "true"
 
 
 def has_pixels(image, rect):
@@ -152,15 +220,18 @@ def kwin_script(code):
     scripting.start()
 
 
-def begin(platform="wayland", **config):
+def begin(platform="wayland", **preview):
     """Source window, peeksable and a fullscreen window over both. Returns the preview's rectangle."""
-    configure(**config)
+    configure(preview)
     window = source(platform=platform)
     app = peeksable()
     wait_for(lambda: screenshot().pixel(1300, 900) != 0xFF000000)
     fullscreen()
     wait_for(lambda: screenshot().pixel(960, 1000) == BACKGROUND)
-    return settled_rect(), window, app
+    rect = settled_rect()
+    if not rect:
+        raise RuntimeError("the preview did not appear")
+    return rect, window, app
 
 
 def overlay():
@@ -196,7 +267,7 @@ def drag():
     (x, y, width, height), _, _ = begin()
     grab = (x + 200, y + 150)
     # One process for the whole drag: KWin ignores a release from a device that did not press.
-    mover = start("pointer", "fakepointer", *map(str, ("to", *grab, "wait", 100, "down", "by", 800, 400, 400, "wait", 100, "up")))
+    mover = start("pointer", "fakeinput", *map(str, ("to", *grab, "wait", 100, "down", "by", 800, 400, 400, "wait", 100, "up")))
     path = []
     while mover.poll() is None:
         if rect := preview_rect(screenshot()):
@@ -217,14 +288,27 @@ def drag():
     check("resized preview still shows the source", shows_source(smaller))
     check("source window was never resized", "RESIZED" not in (OUT / "source.log").read_text())
 
+    # The left corner: the right edge must not move, not even in between.
+    right = smaller[0] + smaller[2]
+    mover = start("pointer", "fakeinput", *map(str, ("to", smaller[0] + 6, smaller[1] + smaller[3] - 6, "wait", 100,
+                                                     "down", "by", -150, 0, 150, "wait", 100, "up")))
+    edges = set()
+    while mover.poll() is None:
+        if rect := preview_rect(screenshot()):
+            edges.add(rect[0] + rect[2])
+    smaller = visible_at((right - smaller[2] - 150, smaller[1], smaller[2] + 150, round((smaller[2] + 150) * height / width)), 2)
+    check("left corner resizes too, with the right edge fixed",
+          edges == {right} and smaller[0] + smaller[2] == right and smaller[2] == expected + 150, (edges, smaller))
+
     # The controls appear on hover: minimize is the second button from the right.
     pointer("to", smaller[0] + smaller[2] - 38, smaller[1] + 14, "wait", 200)
     screenshot("hover")
     pointer("to", smaller[0] + smaller[2] - 38, smaller[1] + 14, "wait", 60, "down", "wait", 30, "up", "wait", 60)
-    small = visible_at((smaller[0], smaller[1], 44, 44))
-    check("minimize button shrinks it to an icon", small and small[2:] == (44, 44), small)
+    small = wait_for(lambda: (rect := preview_rect(screenshot())) and rect[2] < 90 and rect)
+    check("minimize button shrinks it to an icon", bool(small), small)
     screenshot("minimized")
-    pointer("to", small[0] + 22, small[1] + 22, "wait", 100, "down", "wait", 30, "up", "wait", 60)
+    # A hand is never quite still: move a little while clicking.
+    pointer("to", smaller[0] + 20, smaller[1] + 20, "wait", 100, "down", "by", 5, 3, 3, "wait", 30, "up", "wait", 60)
     restored = visible_at(smaller)
     check("clicking the icon restores it, live", restored == smaller and shows_source(smaller) and is_live(smaller), restored)
 
@@ -260,31 +344,164 @@ def lifecycle():
     check("--quit ends the running instance", code == 0 and app.wait(5) == 0)
 
 
-def picker():
+def window():
     source()
-    wait_for(lambda: screenshot().pixel(960, 1000) != 0xFF000000 or screenshot().pixel(700, 300) != 0xFF000000)
-    peeksable()
-    found = []
+    app = peeksable("--toggle")  # not running yet: starts in the background
+    time.sleep(1)
+    check("it can start without a window", main_window()[0] == 0)
+    subprocess.run(["peeksable"], env=ENV)
+    check("starting it again opens the main window", bool(wait_for(lambda: main_window() == (1, True))))
+    screenshot("empty")
+    press("Add a preview of peek source")
+    check("clicking a window adds its preview", bool(wait_for(lambda: CONFIG.exists() and saved()["previews"])))
+    p = saved()["previews"][0]
+    check("a new preview sits in the bottom right corner, live",
+          p["x"] + p["width"] == 1904 and shows_source((p["x"], p["y"], p["width"], p["height"])), p)
+    screenshot("window")
+    kwin_script('for (const w of workspace.windowList()) if (w.caption.startsWith("Previews")) w.closeWindow();')
+    check("closing the window leaves the preview", bool(wait_for(lambda: main_window()[0] == 0))
+          and app.poll() is None and shows_source((p["x"], p["y"], p["width"], p["height"])))
+    subprocess.run(["peeksable"], env=ENV)
+    check("the closed window comes back", bool(wait_for(lambda: main_window() == (1, True))))
+    kwin_script('for (const w of workspace.windowList()) if (w.caption.includes("peek source")) workspace.activeWindow = w;')
+    wait_for(lambda: main_window() == (1, False))
+    subprocess.run(["peeksable"], env=ENV)
+    check("a window behind others comes to the front", bool(wait_for(lambda: main_window() == (1, True))))
 
-    def picker_open():
-        kwin_script('for (const w of workspace.windowList()) if (w.caption.includes("Choose Windows"))'
-                    ' { w.frameGeometry = {x: 20, y: 20, width: 460, height: 520}; workspace.activeWindow = w; }')
-        time.sleep(0.3)
-        found[:] = [screenshot("picker")]
-        return found[0].pixel(30, 400) not in (0xFF000000,)
-    check("first start offers the list of windows", bool(wait_for(picker_open)))
-    # Rows start below the title bar and the one-line hint.
-    for y in range(90, 150, 12):
-        pointer("to", 200, y, "wait", 60, "down", "up", "wait", 250)
-        if wait_for(lambda: CONFIG.exists() and saved()["previews"], 2.4):
-            break
-    previews = saved()["previews"] if CONFIG.exists() else []
-    check("clicking a window adds its preview", len(previews) == 1 and previews[0]["appId"] == "peeksable-test-source", previews)
-    screenshot("picked")
-    if previews:
-        p = previews[0]
-        check("new preview sits in the bottom right corner, live",
-              shows_source((p["x"], p["y"], p["width"], p["height"])) and p["x"] + p["width"] == 1896, "")
+    press("Settings")
+    widget("Start at login")
+    time.sleep(0.3)
+    screenshot("settings")
+    entry = OUT / "config/autostart/io.github.mesbahworld.peeksable.desktop"
+    press("Start at login")
+    check("start at login adds an autostart entry", bool(wait_for(entry.exists)) and "--background" in entry.read_text())
+    press("Start at login")
+    check("and removes it again", bool(wait_for(lambda: not entry.exists())))
+    press("Quit")
+    check("the Quit button ends the application", app.wait(5) == 0)
+
+
+def order():
+    yellow, cyan = 0xFFFFFF00, 0xFF00FFFF
+    configure({"id": "one", "title": "peek one"}, {"id": "two", "title": "peek two", "x": 200, "y": 150})
+    source("peek one", "#ffff00")
+    source("peek two", "#00ffff")
+    peeksable("--background")
+
+    def front():  # both previews cover this place with their left half
+        return screenshot().pixel(300, 210)
+    check("the first preview is in front", bool(wait_for(lambda: front() == yellow)), hex(front()))
+    time.sleep(0.6)
+    check("and stays there", front() == yellow, hex(front()))
+    pointer("to", 560, 440, "wait", 100, "down", "wait", 30, "up", "wait", 400)
+    check("clicking the one behind does not change that", front() == yellow, hex(front()))
+
+    subprocess.run(["peeksable"], env=ENV)
+    wait_for(lambda: main_window() == (1, True))
+    kwin_script('for (const w of workspace.windowList()) if (w.caption.startsWith("Previews")) w.frameGeometry = {x: 1000, y: 100, width: 520, height: 700};')
+    time.sleep(0.6)
+    screenshot("order-before")
+    handles = []
+
+    def collect(node):
+        for i in range(node.get_child_count()):
+            child = node.get_child_at_index(i)
+            if child.get_name() == "Change order" and child.get_state_set().contains(Atspi.StateType.SHOWING):
+                handles.append(child)
+            collect(child)
+    collect(Atspi.get_desktop(0))
+    first, second = sorted((center(handle) for handle in handles), key=lambda place: place[1])
+    pointer("to", *second, "wait", 200, "down", "by", 0, first[1] - second[1] - 12, 40, "wait", 150, "up")
+    check("dragging a row to the top puts its preview in front", bool(wait_for(lambda: front() == cyan)), (hex(front()), first, second))
+    screenshot("order-after")
+    check("the order is saved", bool(wait_for(lambda: [p["id"] for p in saved()["previews"]] == ["two", "one"])))
+
+
+def icons():
+    ini = OUT / "config/peeksable/settings.ini"
+    (rect, _, _) = begin(x=600, y=400, minimized=True)
+    check("an icon has a glow around it", rect and rect[0] < 600 and rect[2] > 60, rect)
+    time.sleep(2)  # the pulse
+    image = screenshot("glow")
+    body = image.pixel(606, 420)
+    around = QColor(image.pixel(624, 394))
+    check("the glow is clearly brighter than what is behind it", around.lightness() > QColor(BACKGROUND).lightness() + 25, around.name())
+    subprocess.run(["peeksable"], env=ENV)
+    press("Settings")
+    press("Glow")
+    # The main window is in the middle of the screen, so look at the setting and, below, at the icon without it.
+    check("the glow can be switched off", bool(wait_for(lambda: ini.exists() and "Glow=false" in ini.read_text())))
+    widget("Opacity", "slider").get_value_iface().set_current_value(0.4)
+    kwin_script('for (const w of workspace.windowList()) if (w.caption.startsWith("Previews")) w.closeWindow();')
+    wait_for(lambda: main_window()[0] == 0)
+    plain = settled_rect()
+    check("without glow only the icon is left", plain == (600, 400, 48, 48), plain)
+    pixel = QColor(screenshot("plain").pixel(606, 420))
+    check("opacity applies to the icon", pixel != QColor(body) and pixel.blue() > QColor(body).blue(), (QColor(body).name(), pixel.name()))
+    pointer("to", 624, 424, "wait", 300)
+    check("the icon is solid under the pointer", QColor(screenshot("icon-hover").pixel(603, 424)).blue() < pixel.blue())
+    pointer("to", 620, 420, "wait", 60, "down", "by", 300, 100, 50, "up", "wait", 200)
+    check("an icon can be moved", preview_rect(screenshot()) == (900, 500, 48, 48), preview_rect(screenshot()))
+    pointer("to", 924, 524, "wait", 60, "down", "wait", 30, "up")
+    back = visible_at((600, 400, 480, 331))
+    check("clicking it opens the preview where it was before", back == (600, 400, 480, 331) and shows_source(back), back)
+
+
+def organize():
+    names = ["a", "b", "c"]
+    configure(*({"id": n, "title": f"peek {n}", "x": 100 + 90 * i, "y": 100 + 60 * i} for i, n in enumerate(names)))
+    for name in names:
+        source(f"peek {name}")
+    peeksable()
+    time.sleep(1.5)
+    fullscreen()
+    wait_for(lambda: screenshot().pixel(960, 1070) == BACKGROUND)
+    rect = settled_rect()
+
+    def placed():
+        return [(p["x"], p["y"], p["width"], p["height"]) for p in saved()["previews"]]
+    before = placed()
+    outlines = {"right": lambda r: r[0] + r[2] == 1904, "left": lambda r: r[0] == 16,
+                "bottom": lambda r: r[1] + r[3] == 1064, "top": lambda r: r[1] == 16,
+                "grid": lambda r: r[0] < 400 and r[1] < 200 and r[3] > 800, "stack": lambda r: r[0] + r[2] == 1904 and r[1] + r[3] == 1064}
+    for layout, matches in outlines.items():
+        subprocess.run(["peeksable", "--organize", layout], env=ENV)
+        rect = wait_for(lambda: (r := preview_rect(screenshot())) and matches(r) and r)
+        check(f"organize: {layout}", bool(rect), rect or preview_rect(screenshot()))
+        screenshot(f"organize-{layout}")
+    subprocess.run(["peeksable"], env=ENV)
+    press("Minimize All")
+    check("Minimize All", bool(wait_for(lambda: all(p["minimized"] for p in saved()["previews"]))))
+    press("Bottom Edge")
+    icons = wait_for(lambda: (p := saved()["previews"]) and all(q.get("iconY") == 1080 - 64 for q in p) and [q["iconX"] for q in p])
+    check("icons are organized as well", icons == [16, 80, 144], icons)
+    press("Restore All")
+    check("Restore All", bool(wait_for(lambda: not any(p["minimized"] for p in saved()["previews"]))))
+
+
+def shortcut():
+    # Something else already has the first choice.
+    taken = dbus.Interface(dbus.SessionBus().get_object("org.kde.kglobalaccel", "/kglobalaccel"), "org.kde.KGlobalAccel")
+    action = ["other", "thing", "Other", "Thing"]
+    meta, shift, ctrl, key_p = 0x10000000, 0x02000000, 0x04000000, 0x50
+    keys = dbus.Array([dbus.Struct([dbus.Array([meta | shift | key_p, 0, 0, 0], signature="i")], signature=None)], signature="(ai)")
+    taken.doRegister(action)
+    taken.setShortcutKeys(action, keys, dbus.UInt32(2), signature="asa(ai)u")
+    (rect, _, app) = begin()
+    left_ctrl, left_shift, left_meta, p = 29, 42, 125, 25
+
+    def hit(modifier):
+        pointer("press", left_meta, "press", modifier, "press", p, "wait", 30, "release", p, "release", modifier, "release", left_meta)
+    hit(left_shift)
+    time.sleep(0.6)
+    check("a shortcut that is in use elsewhere is left alone", preview_rect(screenshot()) == rect)
+    hit(left_ctrl)
+    check("the next free one hides the previews, over fullscreen", bool(wait_for(lambda: preview_rect(screenshot()) is None)))
+    hit(left_ctrl)
+    check("and shows them again", visible_at(rect) == rect)
+    subprocess.run(["peeksable"], env=ENV)
+    press("Settings")
+    check("the settings show which one it is", bool(widget("Meta+Ctrl+P") or widget("Ctrl+Meta+P")))
 
 
 def screens():

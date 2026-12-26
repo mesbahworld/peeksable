@@ -1,5 +1,5 @@
-/* Drives the pointer of a nested KWin (never the real one: see run.sh).
- * Usage: fakepointer <command>...   commands: to X Y | by DX DY STEPS | down | up | wait MS */
+/* Drives the pointer and keyboard of a nested KWin (never the real one: see run.sh).
+ * Usage: fakeinput <command>...   commands: to X Y | by DX DY STEPS | down | up | press KEYCODE | release KEYCODE | wait MS */
 #include "fake-input-client.h"
 
 #include <linux/input-event-codes.h>
@@ -45,6 +45,9 @@ int main(int argc, char **argv)
             i += 3;
         } else if (!strcmp(argv[i], "down") || !strcmp(argv[i], "up")) {
             org_kde_kwin_fake_input_button(input, BTN_LEFT, !strcmp(argv[i], "down"));
+        } else if ((!strcmp(argv[i], "press") || !strcmp(argv[i], "release")) && i + 1 < argc) {
+            const int pressed = !strcmp(argv[i], "press");
+            org_kde_kwin_fake_input_keyboard_key(input, atoi(argv[++i]), pressed);
         } else if (!strcmp(argv[i], "wait") && i + 1 < argc) {
             wl_display_flush(display);
             usleep(1000 * atoi(argv[++i]));

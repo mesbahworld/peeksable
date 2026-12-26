@@ -53,17 +53,22 @@ checks which executable asks for window streams, allowing a Python program means
 TasksModel (KDE) ──windows──▶ PreviewStore ──previews──▶ Preview.qml (one surface each)
                                    │                        ├─ ScreencastingRequest → PipeWireSourceItem
                               previews.json                 └─ DragTracker
-Picker.qml ──add/remove──▶ PreviewStore ◀──hide/show── Tray, Remote (D-Bus)
+MainWindow.qml ──add/remove/order──▶ PreviewStore ◀──hide/minimize/organize── Tray, Remote, GlobalShortcut
 ```
 
 | File | Role |
 | --- | --- |
-| `src/previewstore.*` | The list of previews, matching them to running windows, saving |
+| `src/previewstore.*` | The list of previews, front to back: matching them to running windows, saving |
+| `src/arranger.*` | Where each preview goes in a layout; geometry only |
+| `src/settings.*` | Look of minimized icons, and starting at login |
+| `src/desktop.*` | What Plasma and KWin have to be asked for: the area without panels, stacking order |
+| `src/globalshortcut.*` | The keyboard shortcut |
 | `src/dragtracker.*` | Pointer movement during a drag |
-| `src/remote.*` | Single instance, and the `--toggle` and `--quit` commands |
+| `src/remote.*` | Single instance, and the commands for a running one, over D-Bus |
 | `src/tray.*` | Tray icon and menu |
-| `src/qml/Preview.qml` | A floating preview |
-| `src/qml/Picker.qml` | The list of windows; loaded only while open |
+| `src/qml/Main.qml` | Connects the parts; one `Preview` for each entry in the store |
+| `src/qml/Preview.qml` | A floating preview, or its icon while minimized |
+| `src/qml/MainWindow.qml` | The window; loaded only while open |
 
 ## Details worth knowing
 
@@ -72,6 +77,24 @@ its margins. Normal pointer events are relative to the surface that is moving, a
 asynchronously, so using them makes the window jitter. `DragTracker` uses `zwp_relative_pointer_v1`
 instead, which reports movement independent of any surface. It also watches the button on the same event
 queue, because Qt delivers presses later than those movements and the start of a fast drag would be lost.
+It follows the seat rather than Qt's pointer: when a mouse is plugged in or wakes up, older pointer
+objects are dead, and a preview can be told it is hovered before there is a new one.
+
+**Resizing from the left.** The surface has to move and grow at once, and KWin applies the two separately,
+so the right edge would tremble. During that drag the surface is anchored to the right edge of the screen
+instead of the left, and only its width changes.
+
+**Order.** All previews are on the same layer, and Wayland gives an application no way to order them.
+KWin's scripting interface can: a short script, loaded over D-Bus and unloaded again, raises the
+surfaces from back to front. They are recognized by process id and position. This happens when a
+preview appears, is put somewhere else or changes its position in the order. If scripting is not available,
+the most recently shown preview is in front.
+
+**Free area.** Layouts avoid panels. Qt reports the full screen on Wayland, so the area comes from Plasma
+(`org.kde.PlasmaShell.StrutManager`), with the full screen as the fallback.
+
+**Shortcut.** `KGlobalAccel` hands out a key only once. The first of three that is free is taken, and a
+choice made in System Settings always wins.
 
 **Screens.** A layer-shell surface belongs to one screen. Dropping a preview on another screen maps it
 again there. `Window.screen` cannot be used for the calculations, as Qt changes it as soon as the surface
@@ -86,6 +109,10 @@ never jumps to another window of the same application that happened to be open.
 store waits for the `IsMapped` role.
 
 **Cost.** Hiding or minimizing a preview ends its stream instead of only hiding the picture.
+
+**No compiled QML.** Qt can compile QML to C++, but that code uses private parts of Qt and stops working
+with the next Qt release. An RPM containing it would hold back the system's Qt updates. The QML is loaded
+as source instead (`NO_CACHEGEN`); Qt caches it on the first start.
 
 ## Permissions
 
@@ -105,12 +132,14 @@ in a Wayland session work: KWin treats them like any other window (tested by the
 
 ## Measurements
 
-One preview, on a laptop with an AMD Radeon Vega and a 144 Hz screen:
+One preview unless noted, on a laptop with an AMD Radeon Vega and a 144 Hz screen:
 
 | Situation | CPU, of one core |
 | --- | --- |
 | Hidden | 0 % |
 | Window redrawing at 60 fps (headless session) | 7 % |
+| Three such windows, three previews | 25 % |
 | Chrome animating at 144 fps under a fullscreen window | 11 % |
 
-Memory is about 105 MB (proportional set size), and about 8 MB more for each further preview.
+Memory (proportional set size) is about 110 MB with one preview and 140 to 170 MB with three. It differs by
+about 20 MB from run to run, so compare several.

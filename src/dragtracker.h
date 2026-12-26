@@ -22,7 +22,7 @@ class DragTracker : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
-    /// Has to be on before the button is pressed: turn it on when the pointer enters.
+    /// Turn it on when the pointer enters, or the first movements after a press can be missed.
     Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
 
 public:
@@ -35,6 +35,8 @@ public:
     /// Reports everything since the last press, and from then on every movement until the release.
     Q_INVOKABLE void start();
 
+    /// Follows the mouse only while active, and only while there is one.
+    void updatePointer();
     void handleButton(bool pressed);
     void handleMotion(QPointF delta);
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(peeksable VERSION 0.1.0 LANGUAGES C CXX)
+project(peeksable VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,11 +9,15 @@ endif()
 
 include(GNUInstallDirs)
 find_package(Qt6 6.6 REQUIRED COMPONENTS Core DBus Gui Qml Quick Widgets)
+find_package(KF6GlobalAccel REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(WaylandClient REQUIRED IMPORTED_TARGET wayland-client)
 pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
 find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
 qt_standard_project_setup(REQUIRES 6.6)
+if(QT_KNOWN_POLICY_QTP0004)
+    qt_policy(SET QTP0004 OLD) # the QML files are listed one by one
+endif()
 
 # Generates client bindings for a Wayland protocol XML file and adds them to a target.
 function(add_wayland_client target xml)
@@ -32,22 +36,29 @@ qt_add_executable(peeksable src/main.cpp src/tray.h src/tray.cpp)
 qt_add_qml_module(peeksable
     URI Peeksable
     VERSION 1.0
+    # Compiled QML uses private Qt interfaces: the program would stop working with the next Qt release,
+    # and a package would keep the system from updating to it.
+    NO_CACHEGEN
     SOURCES
-        src/previewstore.h src/previewstore.cpp
+        src/arranger.h src/arranger.cpp
+        src/desktop.h src/desktop.cpp
         src/dragtracker.h src/dragtracker.cpp
+        src/globalshortcut.h src/globalshortcut.cpp
+        src/previewstore.h src/previewstore.cpp
         src/remote.h src/remote.cpp
+        src/settings.h src/settings.cpp
     QML_FILES
         src/qml/Main.qml
         src/qml/Preview.qml
-        src/qml/Picker.qml
+        src/qml/MainWindow.qml
         src/qml/IconButton.qml
 )
-foreach(file Main Preview Picker IconButton)
+foreach(file Main MainWindow Preview IconButton)
     set_source_files_properties(src/qml/${file}.qml PROPERTIES QT_RESOURCE_ALIAS ${file}.qml)
 endforeach()
 target_include_directories(peeksable PRIVATE src)
 target_compile_definitions(peeksable PRIVATE PEEKSABLE_VERSION="${PROJECT_VERSION}")
-target_link_libraries(peeksable PRIVATE Qt6::Core Qt6::DBus Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Widgets)
+target_link_libraries(peeksable PRIVATE Qt6::Core Qt6::DBus Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Widgets KF6::GlobalAccel)
 add_wayland_client(peeksable
     ${WAYLAND_PROTOCOLS_DIR}/unstable/relative-pointer/relative-pointer-unstable-v1.xml)
 
@@ -61,3 +72,16 @@ include(CTest)
 if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()
+
+# Used by tools/build-rpm.sh. Libraries are found automatically; QML modules have to be named.
+set(CPACK_PACKAGE_NAME peeksable)
+set(CPACK_PACKAGE_VENDOR "Peeksable")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Floating live previews of running windows for KDE Plasma")
+set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
+set(CPACK_RPM_PACKAGE_RELEASE_DIST ON)
+set(CPACK_RPM_PACKAGE_REQUIRES "layer-shell-qt, kpipewire, plasma-workspace, kf6-kirigami, kf6-qqc2-desktop-style")
+set(CPACK_STRIP_FILES ON)
+set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
+    /usr/share/applications /usr/share/icons /usr/share/icons/hicolor
+    /usr/share/icons/hicolor/scalable /usr/share/icons/hicolor/scalable/apps)
+include(CPack)

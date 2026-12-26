@@ -1,6 +1,6 @@
-"""Test windows. Usage: fixture.py source|fullscreen [title]
+"""Test windows. Usage: fixture.py source|fullscreen [title [colour]]
 
-source      an ordinary 1200x800 window: green left, red right, with a moving blue block
+source      an ordinary 1200x800 window: green (or the given colour) left, red right, with a moving blue block
 fullscreen  a fullscreen window in one flat colour
 """
 import sys
@@ -18,7 +18,7 @@ Window {
     onWidthChanged: console.warn("RESIZED", width, height)
     onHeightChanged: console.warn("RESIZED", width, height)
     Timer { interval: 50; running: true; repeat: true; onTriggered: root.n++ }
-    Rectangle { width: 600; height: 800; color: "#00ff00" }
+    Rectangle { width: 600; height: 800; color: Qt.application.arguments[3] ?? "#00ff00" }
     Rectangle { x: (root.n * 40) % 1000; y: 300; width: 200; height: 200; color: "#0000ff" }
 }
 """

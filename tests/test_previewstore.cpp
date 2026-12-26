@@ -41,7 +41,7 @@ class TestPreviewStore : public QObject
 {
     Q_OBJECT
 
-    const QSize screen{1920, 1080};
+    const QRect screen{0, 0, 1920, 1018}; // without the panel
     QTemporaryDir dir;
     QString path;
 
@@ -180,11 +180,92 @@ private Q_SLOTS:
         QCOMPARE(store.count(), 3);
         for (int a = 0; a < 3; ++a) {
             const QRect rect = get(store, a, PreviewStore::GeometryRole).toRect();
-            QVERIFY(QRect({}, screen).contains(rect));
+            QVERIFY(screen.contains(rect));
             for (int b = a + 1; b < 3; ++b) {
                 QVERIFY(!rect.intersects(get(store, b, PreviewStore::GeometryRole).toRect()));
             }
         }
+    }
+
+    void iconsHaveTheirOwnPosition()
+    {
+        FakeWindows windows;
+        windows.open(u"w"_s, u"chrome"_s, u"Docs"_s);
+        const QRect place(700, 500, 320, 180);
+        {
+            PreviewStore store(path, nullptr);
+            store.setWindows(&windows);
+            store.addWindow(u"w"_s, u"eDP-1"_s, screen);
+            const QString id = get(store, 0, PreviewStore::PreviewIdRole).toString();
+            store.setGeometry(id, u"eDP-1"_s, place);
+            QCOMPARE(get(store, 0, PreviewStore::IconPositionRole).toPoint(), place.topLeft());
+            store.setIconPosition(id, u"eDP-1"_s, {10, 0});
+        }
+        PreviewStore store(path, nullptr);
+        QCOMPARE(get(store, 0, PreviewStore::IconPositionRole).toPoint(), QPoint(10, 0));
+        QCOMPARE(get(store, 0, PreviewStore::GeometryRole).toRect(), place); // restoring goes back to it
+    }
+
+    void orderIsKept()
+    {
+        FakeWindows windows;
+        const auto titles = [](const PreviewStore &store) {
+            QStringList list;
+            for (int row = 0; row < store.count(); ++row) {
+                list << get(store, row, PreviewStore::SourceTitleRole).toString();
+            }
+            return list;
+        };
+        {
+            PreviewStore store(path, nullptr);
+            store.setWindows(&windows);
+            for (const QString &id : {u"a"_s, u"b"_s, u"c"_s}) {
+                windows.open(id, u"app"_s, id);
+                store.addWindow(id, u"eDP-1"_s, screen);
+            }
+            QCOMPARE(titles(store), (QStringList{u"c"_s, u"b"_s, u"a"_s})); // a new one is in front
+            store.move(0, 2);
+            QCOMPARE(titles(store), (QStringList{u"b"_s, u"a"_s, u"c"_s}));
+            store.move(2, 0);
+            store.move(1, 2);
+            QCOMPARE(titles(store), (QStringList{u"c"_s, u"a"_s, u"b"_s}));
+            store.move(0, 3); // out of range
+            QCOMPARE(titles(store), (QStringList{u"c"_s, u"a"_s, u"b"_s}));
+        }
+        QCOMPARE(titles(PreviewStore(path, nullptr)), (QStringList{u"c"_s, u"a"_s, u"b"_s}));
+    }
+
+    void arrangingKeepsIconsApart()
+    {
+        FakeWindows windows;
+        PreviewStore store(path, nullptr);
+        store.setWindows(&windows);
+        for (const QString &id : {u"a"_s, u"b"_s, u"c"_s, u"d"_s}) {
+            windows.open(id, u"app"_s + id, id);
+            store.addWindow(id, u"eDP-1"_s, screen);
+        }
+        store.setMinimized(get(store, 0, PreviewStore::PreviewIdRole).toString(), true);
+        store.setMinimized(get(store, 2, PreviewStore::PreviewIdRole).toString(), true);
+        using Arranger::Layout;
+        for (const Layout layout : {Layout::Left, Layout::Right, Layout::Top, Layout::Bottom, Layout::Grid, Layout::Stack}) {
+            store.arrange(layout, u"eDP-1"_s, screen);
+            QList<QRect> rects;
+            for (int row = 0; row < 4; ++row) {
+                const bool icon = get(store, row, PreviewStore::MinimizedRole).toBool();
+                rects << (icon ? QRect(get(store, row, PreviewStore::IconPositionRole).toPoint(), QSize(PreviewStore::IconSize, PreviewStore::IconSize))
+                               : get(store, row, PreviewStore::GeometryRole).toRect());
+                QVERIFY(screen.contains(rects.last()));
+            }
+            QVERIFY(!rects[0].intersects(rects[2]));
+            for (const int icon : {0, 2}) {
+                QVERIFY(!rects[icon].intersects(rects[1]));
+                QVERIFY(!rects[icon].intersects(rects[3]));
+            }
+            QCOMPARE(rects[1].intersects(rects[3]), layout == Layout::Stack);
+        }
+        const QRect before = get(store, 1, PreviewStore::GeometryRole).toRect();
+        store.arrange(Layout::Left, u"another screen"_s, screen);
+        QCOMPARE(get(store, 1, PreviewStore::GeometryRole).toRect(), before);
     }
 
     void titleUpdatesAreFollowed()

@@ -1,11 +1,13 @@
 #pragma once
 
+#include "arranger.h"
+
 #include <QObject>
 #include <qqmlregistration.h>
 
 /**
- * Lets a second `peeksable` command control the one that is already running, over D-Bus.
- * This is what keyboard shortcuts use.
+ * Commands that come from outside the window: the tray icon, the keyboard shortcut, and, over
+ * D-Bus, a second `peeksable` process.
  */
 class Remote : public QObject
 {
@@ -17,15 +19,20 @@ class Remote : public QObject
 public:
     explicit Remote(QObject *parent = nullptr);
 
-    /// Sends the command to a running instance. Returns false if there is none.
-    static bool send(const QString &command);
+    static bool isRunning();
+    /// Sends a command to a running instance. Returns false if there is none.
+    static bool send(const QString &command, const QVariantList &arguments = {});
 
 public Q_SLOTS:
-    Q_SCRIPTABLE void choose();
+    /// Opens the main window. The activation token is what allows it to come to the front.
+    Q_SCRIPTABLE void open(const QString &activationToken = {});
     Q_SCRIPTABLE void toggle();
+    /// Layout names are those of Arranger::Layout, in lower case. Unknown names are ignored.
+    Q_SCRIPTABLE void organize(const QString &layout);
     Q_SCRIPTABLE void quit();
 
 Q_SIGNALS:
-    void chooseRequested();
+    void openRequested();
     void toggleRequested();
+    void organizeRequested(Arranger::Layout layout);
 };

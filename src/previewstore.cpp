@@ -17,7 +17,6 @@ using namespace Qt::StringLiterals;
 
 namespace
 {
-constexpr int ScreenMargin = 24;
 constexpr int DefaultWidth = 480;
 
 QString defaultPath()
@@ -82,13 +81,15 @@ QVariant PreviewStore::data(const QModelIndex &index, int role) const
     case SourceTitleRole:
         return preview.title;
     case SourceIconRole:
-        return preview.icon;
+        return preview.sourceIcon;
     case GeometryRole:
         return preview.geometry;
     case ScreenNameRole:
         return preview.screen;
     case MinimizedRole:
         return preview.minimized;
+    case IconPositionRole:
+        return preview.icon.value_or(preview.geometry.topLeft());
     }
     return {};
 }
@@ -104,6 +105,7 @@ QHash<int, QByteArray> PreviewStore::roleNames() const
         {GeometryRole, "savedGeometry"},
         {ScreenNameRole, "screenName"},
         {MinimizedRole, "minimized"},
+        {IconPositionRole, "iconPosition"},
     };
 }
 
@@ -157,7 +159,7 @@ void PreviewStore::setHidden(bool hidden)
     Q_EMIT hiddenChanged();
 }
 
-void PreviewStore::addWindow(const QString &windowId, const QString &screenName, const QSize &screenSize)
+void PreviewStore::addWindow(const QString &windowId, const QString &screenName, const QRect &area)
 {
     if (boundWindows().contains(windowId)) {
         return;
@@ -177,9 +179,10 @@ void PreviewStore::addWindow(const QString &windowId, const QString &screenName,
         preview.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         preview.appId = window->appId;
         preview.screen = screenName;
-        preview.geometry = defaultGeometry(*window, screenName, screenSize);
+        preview.geometry = defaultGeometry(*window, screenName, area);
+        row = 0; // in front
         beginInsertRows({}, row, row);
-        m_previews.append(preview);
+        m_previews.prepend(preview);
         endInsertRows();
         Q_EMIT countChanged();
     }
@@ -222,7 +225,7 @@ void PreviewStore::setGeometry(const QString &previewId, const QString &screenNa
     }
     m_previews[row].geometry = geometry;
     m_previews[row].screen = screenName;
-    Q_EMIT dataChanged(index(row), index(row), {GeometryRole, ScreenNameRole});
+    Q_EMIT dataChanged(index(row), index(row), {GeometryRole, ScreenNameRole, IconPositionRole});
     scheduleSave();
 }
 
@@ -235,6 +238,85 @@ void PreviewStore::setMinimized(const QString &previewId, bool minimized)
     m_previews[row].minimized = minimized;
     Q_EMIT dataChanged(index(row), index(row), {MinimizedRole});
     scheduleSave();
+}
+
+void PreviewStore::setAllMinimized(bool minimized)
+{
+    for (const Preview &preview : std::as_const(m_previews)) {
+        setMinimized(preview.id, minimized);
+    }
+}
+
+void PreviewStore::setIconPosition(const QString &previewId, const QString &screenName, const QPoint &position)
+{
+    const int row = rowOf(previewId);
+    if (row < 0 || (m_previews[row].icon == position && m_previews[row].screen == screenName)) {
+        return;
+    }
+    m_previews[row].icon = position;
+    m_previews[row].screen = screenName;
+    Q_EMIT dataChanged(index(row), index(row), {IconPositionRole, ScreenNameRole});
+    scheduleSave();
+}
+
+void PreviewStore::move(int from, int to)
+{
+    if (from == to || from < 0 || to < 0 || from >= m_previews.size() || to >= m_previews.size()) {
+        return;
+    }
+    beginMoveRows({}, from, from, {}, to > from ? to + 1 : to);
+    m_previews.move(from, to);
+    endMoveRows();
+    scheduleSave();
+}
+
+void PreviewStore::arrange(Arranger::Layout layout, const QString &screenName, const QRect &area)
+{
+    QStringList icons;
+    QStringList previews;
+    QList<QSize> sizes;
+    for (const Preview &preview : std::as_const(m_previews)) {
+        if (preview.screen != screenName || preview.windowId.isEmpty()) {
+            continue;
+        }
+        if (preview.minimized) {
+            icons << preview.id;
+        } else {
+            previews << preview.id;
+            sizes << preview.geometry.size();
+        }
+    }
+
+    using Arranger::Layout;
+    const bool ownEdge = layout != Layout::Grid && layout != Layout::Stack;
+    const Layout edge = ownEdge ? layout : Layout::Right;
+    const QList<QRect> iconRects = Arranger::arrange(edge, QList<QSize>(icons.size(), QSize(IconSize, IconSize)), area);
+    QRect strip;
+    for (int i = 0; i < icons.size(); ++i) {
+        setIconPosition(icons.at(i), screenName, iconRects.at(i).topLeft());
+        strip |= iconRects.at(i);
+    }
+
+    QRect rest = area;
+    if (!strip.isNull()) {
+        switch (edge) {
+        case Layout::Left:
+            rest.setLeft(strip.right() + 1);
+            break;
+        case Layout::Top:
+            rest.setTop(strip.bottom() + 1);
+            break;
+        case Layout::Bottom:
+            rest.setBottom(strip.top() - 1);
+            break;
+        default:
+            rest.setRight(strip.left() - 1);
+        }
+    }
+    const QList<QRect> rects = Arranger::arrange(layout, sizes, rest);
+    for (int i = 0; i < previews.size(); ++i) {
+        setGeometry(previews.at(i), screenName, rects.at(i));
+    }
 }
 
 double PreviewStore::titleSimilarity(const QString &a, const QString &b)
@@ -330,7 +412,7 @@ void PreviewStore::bind(int row, const SourceWindow &window)
     preview.windowId = window.id;
     preview.appName = window.appName;
     preview.title = window.title;
-    preview.icon = window.icon;
+    preview.sourceIcon = window.icon;
     preview.ignored.clear();
     Q_EMIT dataChanged(index(row), index(row), {WindowIdRole, AppNameRole, SourceTitleRole, SourceIconRole});
     scheduleSave();
@@ -370,14 +452,14 @@ QList<PreviewStore::SourceWindow> PreviewStore::readWindows() const
     return windows;
 }
 
-QRect PreviewStore::defaultGeometry(const SourceWindow &window, const QString &screenName, const QSize &screenSize) const
+QRect PreviewStore::defaultGeometry(const SourceWindow &window, const QString &screenName, const QRect &area) const
 {
     const QSize source = window.geometry.isEmpty() ? QSize(16, 10) : window.geometry.size();
-    const int width = std::min(DefaultWidth, screenSize.width() / 3);
+    const int width = std::min(DefaultWidth, area.width() / 3);
     const QSize size(width, width * source.height() / source.width());
 
     // Bottom right corner, or the first free spot above it.
-    QRect geometry({screenSize.width() - size.width() - ScreenMargin, screenSize.height() - size.height() - ScreenMargin}, size);
+    QRect geometry = Arranger::arrange(Arranger::Layout::Stack, {size}, area).constFirst();
     for (int tries = 0; tries < m_previews.size(); ++tries) {
         const auto blocking = std::ranges::find_if(m_previews, [&](const Preview &preview) {
             return preview.screen == screenName && preview.geometry.intersects(geometry);
@@ -385,9 +467,9 @@ QRect PreviewStore::defaultGeometry(const SourceWindow &window, const QString &s
         if (blocking == m_previews.end()) {
             break;
         }
-        geometry.moveBottom(blocking->geometry.top() - ScreenMargin);
+        geometry.moveBottom(blocking->geometry.top() - Arranger::Spacing);
     }
-    geometry.moveTop(std::max(geometry.top(), ScreenMargin));
+    geometry.moveTop(std::max(geometry.top(), area.top() + Arranger::Spacing));
     return geometry;
 }
 
@@ -424,6 +506,9 @@ void PreviewStore::load()
         preview.screen = object["screen"_L1].toString();
         preview.geometry = QRect(object["x"_L1].toInt(), object["y"_L1].toInt(), object["width"_L1].toInt(), object["height"_L1].toInt());
         preview.minimized = object["minimized"_L1].toBool();
+        if (object.contains("iconX"_L1)) {
+            preview.icon = QPoint(object["iconX"_L1].toInt(), object["iconY"_L1].toInt());
+        }
         if (!preview.id.isEmpty() && !preview.appId.isEmpty() && preview.geometry.isValid()) {
             m_previews.append(preview);
         }
@@ -442,7 +527,7 @@ void PreviewStore::save()
     m_saveTimer.stop();
     QJsonArray previews;
     for (const Preview &preview : std::as_const(m_previews)) {
-        previews.append(QJsonObject{
+        QJsonObject object{
             {"id"_L1, preview.id},
             {"appId"_L1, preview.appId},
             {"appName"_L1, preview.appName},
@@ -453,7 +538,12 @@ void PreviewStore::save()
             {"width"_L1, preview.geometry.width()},
             {"height"_L1, preview.geometry.height()},
             {"minimized"_L1, preview.minimized},
-        });
+        };
+        if (preview.icon) {
+            object["iconX"_L1] = preview.icon->x();
+            object["iconY"_L1] = preview.icon->y();
+        }
+        previews.append(object);
     }
     const QJsonObject root{{"version"_L1, 1}, {"hidden"_L1, m_hidden}, {"previews"_L1, previews}};
 

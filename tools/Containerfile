@@ -3,7 +3,7 @@
 ARG FEDORA=45
 FROM registry.fedoraproject.org/fedora:${FEDORA}
 RUN dnf -y install --setopt=install_weak_deps=False \
-        gcc-c++ cmake ninja-build desktop-file-utils \
-        qt6-qtbase-devel qt6-qtdeclarative-devel \
+        gcc-c++ cmake ninja-build desktop-file-utils rpm-build \
+        qt6-qtbase-devel qt6-qtdeclarative-devel kf6-kglobalaccel-devel \
         wayland-devel wayland-protocols-devel plasma-wayland-protocols-devel \
     && dnf clean all

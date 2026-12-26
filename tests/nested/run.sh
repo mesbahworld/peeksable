@@ -3,31 +3,38 @@
 # nothing shows up on, or is changed in, the desktop session this is run from. Scenarios run in parallel.
 # Usage: tests/nested/run.sh [scenario[.label]...]    ("drag.1 drag.2" runs the same one twice)
 # Results and screenshots: tests/nested/out/<scenario>/
-# Needs: kwin_wayland, python3-pyside6, python3-dbus, and a build that includes tests/fakepointer.
+# Needs: kwin_wayland, python3-pyside6, python3-dbus, python3-gobject with at-spi2-core,
+# and a build that includes tests/fakeinput.
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 build=${BUILD:-$here/../../build}
-[ $# -gt 0 ] || set -- overlay control drag lifecycle picker screens x11
-[ -x "$build/peeksable" ] && [ -x "$build/tests/fakepointer" ] || { echo "Build first: tools/build-in-container.sh"; exit 1; }
+[ $# -gt 0 ] || set -- overlay control drag lifecycle window order icons organize shortcut screens x11
+[ -x "$build/peeksable" ] && [ -x "$build/tests/fakeinput" ] || { echo "Build first: tools/build-in-container.sh"; exit 1; }
 
 run() {
     local out=$here/out/$1 outputs=1 xwayland=
     [ "${1%%.*}" = screens ] && outputs=2
     [ "${1%%.*}" = x11 ] && xwayland=--xwayland
     rm -rf "$out" && mkdir -p "$out/config" "$out/data" "$out/cache"
-    printf '#!/bin/sh\nexec python3 "%s" %s\n' "$here/scenarios.py" "${1%%.*}" > "$out/session"
+    # Accessibility goes over the session's own bus, because its usual one is shared with the desktop.
+    printf '#!/bin/sh\nexport AT_SPI_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"\n/usr/libexec/at-spi2-registryd &\nexec python3 -X faulthandler "%s" %s > "$OUT/scenario.log" 2>&1\n' "$here/scenarios.py" "${1%%.*}" > "$out/session"
     chmod +x "$out/session"
     env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_ACTIVATION_TOKEN \
         XDG_CONFIG_HOME="$out/config" XDG_DATA_HOME="$out/data" XDG_CACHE_HOME="$out/cache" \
         PATH="$(cd "$build" && pwd):$(cd "$build" && pwd)/tests:$PATH" OUT="$out" PYTHONDONTWRITEBYTECODE=1 \
+        QT_FORCE_STDERR_LOGGING=1 QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 \
         KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 \
-        timeout 50 dbus-run-session -- kwin_wayland --virtual --width 1920 --height 1080 --output-count $outputs $xwayland \
-        --no-lockscreen --no-global-shortcuts --socket "peeksable-test-$1-$$" --exit-with-session "$out/session" \
+        timeout 50 dbus-run-session --config-file="$here/dbus.conf" -- kwin_wayland --virtual --width 1920 --height 1080 --output-count $outputs $xwayland \
+        --no-lockscreen --socket "peeksable-test-$1-$$" --exit-with-session "$out/session" \
         > "$out/kwin.log" 2>&1
 }
 
-for scenario; do run "$scenario" & done
+for scenario; do
+    # Every session is a whole compositor with several applications, so not all of them at once.
+    while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-6}" ]; do wait -n; done
+    run "$scenario" &
+done
 wait
 
 status=0

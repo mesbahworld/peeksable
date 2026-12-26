@@ -1,3 +1,4 @@
+#include "globalshortcut.h"
 #include "previewstore.h"
 #include "remote.h"
 #include "tray.h"
@@ -23,19 +24,26 @@ int main(int argc, char *argv[])
     app.setQuitOnLastWindowClosed(false);
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(u"Floating live previews of running windows."_s);
+    parser.setApplicationDescription(u"Floating live previews of running windows.\n"
+                                     "Without options: opens the main window, also of an instance that is already running."_s);
     parser.addHelpOption();
     parser.addVersionOption();
-    const QCommandLineOption toggle(u"toggle"_s, u"Hide or show all previews of the running instance."_s);
+    const QCommandLineOption background(u"background"_s, u"Start without opening the main window."_s);
+    const QCommandLineOption toggle(u"toggle"_s, u"Hide or show all previews."_s);
+    const QCommandLineOption organize(u"organize"_s, u"Arrange the previews: left, right, top, bottom, grid or stack."_s, u"layout"_s);
     const QCommandLineOption quit(u"quit"_s, u"Quit the running instance."_s);
-    parser.addOptions({toggle, quit});
+    parser.addOptions({background, toggle, organize, quit});
     parser.process(app);
 
-    const QString command = parser.isSet(quit) ? u"quit"_s : parser.isSet(toggle) ? u"toggle"_s : u"choose"_s;
-    if (Remote::send(command)) {
+    const bool sent = parser.isSet(quit) ? Remote::send(u"quit"_s)
+        : parser.isSet(toggle)           ? Remote::send(u"toggle"_s)
+        : parser.isSet(organize)         ? Remote::send(u"organize"_s, {parser.value(organize)})
+        : parser.isSet(background)       ? Remote::isRunning()
+                                         : Remote::send(u"open"_s, {qEnvironmentVariable("XDG_ACTIVATION_TOKEN")});
+    if (sent) {
         return 0;
     }
-    if (parser.isSet(quit)) {
+    if (parser.isSet(quit) || parser.isSet(organize)) {
         std::fputs("peeksable is not running.\n", stderr);
         return 1;
     }
@@ -45,11 +53,13 @@ int main(int argc, char *argv[])
     }
 
     QQmlApplicationEngine engine;
+    engine.setInitialProperties({{u"startInBackground"_s, parser.isSet(background) || parser.isSet(toggle)}});
     engine.loadFromModule("Peeksable", "Main");
     if (engine.rootObjects().isEmpty()) {
         return 1;
     }
-    const Tray tray(engine.singletonInstance<PreviewStore *>("Peeksable", "Previews"),
-                    engine.singletonInstance<Remote *>("Peeksable", "Remote"));
+    const auto remote = engine.singletonInstance<Remote *>("Peeksable", "Remote");
+    const Tray tray(engine.singletonInstance<PreviewStore *>("Peeksable", "Previews"), remote);
+    QObject::connect(engine.singletonInstance<GlobalShortcut *>("Peeksable", "GlobalShortcut"), &GlobalShortcut::triggered, remote, &Remote::toggle);
     return app.exec();
 }
