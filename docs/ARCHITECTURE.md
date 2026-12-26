@@ -69,6 +69,9 @@ MainWindow.qml ──add/remove/order──▶ PreviewStore ◀──hide/minimi
 | `src/qml/Main.qml` | Connects the parts; one `Preview` for each entry in the store |
 | `src/qml/Preview.qml` | A floating preview, or its icon while minimized |
 | `src/qml/MainWindow.qml` | The window; loaded only while open |
+| `src/qml/Splash.qml` | Shown while the window loads, when started by hand; unloaded afterwards |
+| `src/qml/Logo.qml` | The logo, with moving parts |
+| `data/*.svg` | The same logo as an icon, and in one colour for the system tray |
 
 ## Details worth knowing
 

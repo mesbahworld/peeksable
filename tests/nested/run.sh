@@ -9,7 +9,7 @@ set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 build=${BUILD:-$here/../../build}
-[ $# -gt 0 ] || set -- overlay control drag lifecycle window order icons organize shortcut screens x11
+[ $# -gt 0 ] || set -- overlay control drag lifecycle splash window order icons organize shortcut screens x11
 [ -x "$build/peeksable" ] && [ -x "$build/tests/fakeinput" ] || { echo "Build first: tools/build-in-container.sh"; exit 1; }
 
 run() {

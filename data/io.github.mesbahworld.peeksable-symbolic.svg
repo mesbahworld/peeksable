@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22">
+  <!-- For the system tray. Plasma replaces this style with the colours of the panel. -->
+  <style type="text/css" id="current-color-scheme">.ColorScheme-Text { color: #232629; }</style>
+  <g class="ColorScheme-Text" fill="currentColor">
+    <path fill-rule="evenodd" d="M4 11v-1a7 7 0 0 1 14 0v1zM8 6a2 2 0 0 0-2 2v1a2 2 0 0 0 4 0v-1a2 2 0 0 0-2-2zM14 6a2 2 0 0 0-2 2v1a2 2 0 0 0 4 0v-1a2 2 0 0 0-2-2z"/>
+    <rect x="8" y="7" width="2" height="2"/>
+    <rect x="14" y="7" width="2" height="2"/>
+    <path fill-rule="evenodd" d="M3 12h16v5.5a1.5 1.5 0 0 1-1.5 1.5h-13a1.5 1.5 0 0 1-1.5-1.5zM5 14v1h7v-1zM5 16v1h11v-1z"/>
+  </g>
+</svg>

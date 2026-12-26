@@ -12,16 +12,20 @@ prefix=${PREFIX:-$HOME/.local}
 config=${XDG_CONFIG_HOME:-$HOME/.config}
 program=$prefix/bin/peeksable
 entry=$prefix/share/applications/$id.desktop
-icon=$prefix/share/icons/hicolor/scalable/apps/$id.svg
+icons=$prefix/share/icons/hicolor/scalable/apps
 
 refresh_menu() {
     if command -v kbuildsycoca6 > /dev/null; then kbuildsycoca6 2> /dev/null || true; fi
+    # Without this, a running Plasma may not find new icons, and leaves a gap in the system tray.
+    if command -v dbus-send > /dev/null; then
+        dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0 2> /dev/null || true
+    fi
 }
 
 case ${1:-} in
 --uninstall)
     [ ! -x "$program" ] || "$program" --quit 2> /dev/null || true
-    rm -fv "$program" "$entry" "$icon" "$config/autostart/$id.desktop"
+    rm -fv "$program" "$entry" "$icons/$id.svg" "$icons/$id-symbolic.svg" "$config/autostart/$id.desktop"
     refresh_menu
     echo "Peeksable is removed. Your previews and settings are still in $config/peeksable"
     exit ;;
@@ -53,7 +57,7 @@ fi
 
 [ "${1:-}" = --no-start ] || [ ! -x "$program" ] || "$program" --quit 2> /dev/null || true
 install -Dm755 $build/peeksable "$program"
-install -Dm644 "data/$id.svg" "$icon"
+install -Dm644 -t "$icons" "data/$id.svg" "data/$id-symbolic.svg"
 # Absolute paths, because the desktop session does not always have ~/.local/bin in its PATH.
 install -d "$(dirname "$entry")"
 sed "s|^Exec=peeksable|Exec=$program|" "data/$id.desktop" > "$entry"

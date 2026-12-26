@@ -8,6 +8,7 @@ Item {
     property bool startInBackground: false
 
     function openWindow() {
+        mainWindow.asynchronous = false; // finishes at once if it is still loading behind the splash screen
         mainWindow.active = true;
         const window = mainWindow.item;
         window.show();
@@ -27,7 +28,9 @@ Item {
     Component.onCompleted: {
         Previews.windows = windowList;
         if (!startInBackground) {
-            openWindow();
+            splash.active = true;
+            mainWindow.asynchronous = true;
+            mainWindow.active = true;
         }
     }
 
@@ -42,7 +45,13 @@ Item {
 
     Connections {
         target: Remote
-        function onOpenRequested() { root.openWindow(); }
+        function onOpenRequested() {
+            if (splash.item) {
+                splash.item.finish();
+            } else {
+                root.openWindow();
+            }
+        }
         function onToggleRequested() { Previews.hidden = !Previews.hidden; }
         function onOrganizeRequested(layout) { root.organize(layout); }
     }
@@ -77,6 +86,19 @@ Item {
                 Desktop.raise(rects);
             }
         }
+    }
+
+    Loader {
+        id: splash
+        active: false
+        source: "Splash.qml"
+        onLoaded: item.show()
+    }
+
+    Connections {
+        target: splash.item
+        function onFinished() { root.openWindow(); }
+        function onClosing() { Qt.callLater(() => splash.active = false); }
     }
 
     // Loaded by name and only when needed: its controls are not even read from disk before that.

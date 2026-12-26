@@ -1,6 +1,8 @@
-# Peeksable
+<p align="center"><img src="data/io.github.mesbahworld.peeksable.svg" width="128" alt=""></p>
 
-A lightweight floating application viewer for Linux.
+<h1 align="center">Peeksable</h1>
+
+<p align="center">Keep an eye on every window. A lightweight floating application viewer for Linux.</p>
 
 Peeksable shows small live previews of running windows that stay on top of everything, **including
 fullscreen applications**. Watch what a browser, a test run or a build is doing while you keep

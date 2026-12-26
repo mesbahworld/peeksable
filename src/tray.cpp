@@ -6,7 +6,7 @@
 using namespace Qt::StringLiterals;
 
 Tray::Tray(PreviewStore *previews, Remote *remote)
-    : m_icon(QIcon::fromTheme(u"view-preview"_s))
+    : m_icon(QIcon::fromTheme(u"io.github.mesbahworld.peeksable-symbolic"_s, QIcon::fromTheme(u"view-preview"_s)))
 {
     const auto open = [=] {
         remote->open();

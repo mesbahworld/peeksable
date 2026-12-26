@@ -381,6 +381,48 @@ def window():
     check("the Quit button ends the application", app.wait(5) == 0)
 
 
+def splash():
+    def state(app):
+        """Number of splash screens, which have no title, of main windows, and the title of the active window."""
+        tag = f"T{time.monotonic_ns()}"
+        kwin_script(f'''const own = workspace.windowList().filter(w => w.pid == {app.pid});
+            console.warn("{tag}", own.filter(w => w.caption == "").length, own.filter(w => w.caption.startsWith("Previews")).length,
+                         workspace.activeWindow ? workspace.activeWindow.caption : "", "end");''')
+        line = wait_for(lambda: next((line for line in (OUT / "kwin.log").read_text().splitlines() if tag in line), None))
+        splashes, windows, title = line.split(tag)[1].rsplit("end", 1)[0].strip().split(" ", 2)
+        return int(splashes), int(windows), title.strip('" ')
+
+    source()
+    wait_for(lambda: screenshot().pixel(960, 540) != 0xFF000000)
+    time.sleep(0.5)
+    app, began = start("peeksable", "peeksable"), time.monotonic()
+    first = wait_for(lambda: (now := state(app))[0] and now)
+    check("a splash screen greets before the window, without taking the focus",
+          first and first[:2] == (1, 0) and first[2].startswith("peek source"), first)
+    for i in range(9):
+        screenshot(f"splash{i}")
+        time.sleep(0.12)
+    last = wait_for(lambda: (now := state(app))[:2] == (0, 1) and now)
+    took = time.monotonic() - began
+    check("then the main window opens and is active", last and last[2].startswith("Previews"), last or state(app))
+    check("all that within three seconds", took < 3, took)
+    subprocess.run(["peeksable", "--quit"], env=ENV)
+    app.wait(5)
+
+    app = start("peeksable", "peeksable")
+    shown = wait_for(lambda: state(app)[0])
+    pointer("to", 960, 540, "wait", 60, "down", "wait", 30, "up")
+    clicked = time.monotonic()
+    opened = wait_for(lambda: state(app)[1])
+    check("a click skips it", shown and opened and time.monotonic() - clicked < 0.6, time.monotonic() - clicked)
+    subprocess.run(["peeksable", "--quit"], env=ENV)
+    app.wait(5)
+
+    app = peeksable("--background")
+    seen = [state(app)[:2] for _ in range(12) if not time.sleep(0.15)]
+    check("starting in the background shows neither", set(seen) == {(0, 0)} and app.poll() is None, seen)
+
+
 def order():
     yellow, cyan = 0xFFFFFF00, 0xFF00FFFF
     configure({"id": "one", "title": "peek one"}, {"id": "two", "title": "peek two", "x": 200, "y": 150})

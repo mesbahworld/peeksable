@@ -8,13 +8,13 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 include(GNUInstallDirs)
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core DBus Gui Qml Quick Widgets)
+find_package(Qt6 6.7 REQUIRED COMPONENTS Core DBus Gui Qml Quick Widgets)
 find_package(KF6GlobalAccel REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(WaylandClient REQUIRED IMPORTED_TARGET wayland-client)
 pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
 find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
-qt_standard_project_setup(REQUIRES 6.6)
+qt_standard_project_setup(REQUIRES 6.7)
 if(QT_KNOWN_POLICY_QTP0004)
     qt_policy(SET QTP0004 OLD) # the QML files are listed one by one
 endif()
@@ -51,9 +51,11 @@ qt_add_qml_module(peeksable
         src/qml/Main.qml
         src/qml/Preview.qml
         src/qml/MainWindow.qml
+        src/qml/Splash.qml
+        src/qml/Logo.qml
         src/qml/IconButton.qml
 )
-foreach(file Main MainWindow Preview IconButton)
+foreach(file Main MainWindow Preview Splash Logo IconButton)
     set_source_files_properties(src/qml/${file}.qml PROPERTIES QT_RESOURCE_ALIAS ${file}.qml)
 endforeach()
 target_include_directories(peeksable PRIVATE src)
@@ -65,7 +67,7 @@ add_wayland_client(peeksable
 install(TARGETS peeksable RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/io.github.mesbahworld.peeksable.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-install(FILES data/io.github.mesbahworld.peeksable.svg
+install(FILES data/io.github.mesbahworld.peeksable.svg data/io.github.mesbahworld.peeksable-symbolic.svg
     DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 
 include(CTest)
